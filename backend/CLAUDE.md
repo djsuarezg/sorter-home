@@ -39,6 +39,15 @@ every project (net10.0, nullable, implicit usings, warnings as errors) are in
   converted to camelCase piece by piece (split by `.`).
 - Compare lengths that come from the client with a subtraction (`x <= width - footprint`), never
   by adding them (`x + footprint <= width`): the sum of two ints can overflow.
+- Item texts follow the frontend's JavaScript rules through `Domain/Items/JsText.cs`, never .NET's
+  own `Trim()`, `char.IsWhiteSpace` or `ToLowerInvariant`: JavaScript sees U+FEFF as a space and
+  U+0085 as not a space (.NET does the opposite), lowers a final Σ to ς, lowers İ (U+0130) to i plus
+  U+0307, and keeps a lone surrogate in `normalize('NFD')` (.NET throws). `JsTextTests` compares each
+  case with results produced by the frontend's code in Node. Known remaining differences: the
+  Unicode version of the runtime (a character added to Unicode after one of them) and the
+  case-ignorable characters of the final sigma, which `JsText` approximates (marks, format
+  characters, modifier letters and symbols, apostrophes and points). Room and container names still
+  use .NET's `Trim()` (steps 5.3 and 5.4a), so they differ from the frontend on U+FEFF and U+0085.
 - Status codes: 200 when reading and for PUT (with the saved resource), 201 with `Location` for
   POST, 204 with no body for DELETE, 400 for validation, 404 for an id that does not exist or
   belongs to another household, 415 for a body that is not JSON. A `DbUpdateConcurrencyException`
@@ -66,12 +75,17 @@ every project (net10.0, nullable, implicit usings, warnings as errors) are in
 - Every query is limited to the current household by the named query filter
   `SorterHomeDbContext.HouseholdFilter` on rooms, containers and items. Never use
   `IgnoreQueryFilters()` without saying so.
-- The `position` of a new item is max + 1 per container; two concurrent inserts can collide on
-  the unique index: handle it in 5.4b (retry or 409).
+- The `position` of a new item is max + 1 in its container, read after locking the container, so
+  two inserts never collide on the unique index. Deleting an item leaves a gap; nothing is
+  renumbered.
 - Every write that depends on the size of a room or on its containers (POST and PUT of a
   container, the layout, PUT of a room) locks the room row first (`LockRoomAsync` or
   `LockRoomOfContainerAsync` in `Infrastructure/Rooms/RoomLocks.cs`), inside a transaction
   (`BeginTransactionAsync`), and commits after `SaveChangesAsync`.
+- Every write of an item that reads before it writes (POST, PUT, take-out, put-back, use-inside,
+  use-out) locks the row of its container in the same way (`LockContainerAsync` or
+  `LockContainerOfItemAsync` in `Infrastructure/Containers/ContainerLocks.cs`). It never locks the
+  room, so the locks are always taken in the same order (room, then container).
 
 ## Migrations
 - Create them with the local tool, from `backend/` (`dotnet tool restore` installs it):
@@ -109,7 +123,12 @@ every project (net10.0, nullable, implicit usings, warnings as errors) are in
   `Containers/ContainerTests.cs`).
 - The helpers of a feature live next to its tests (`Rooms/RoomsApi.cs`, `Containers/ContainersApi.cs`);
   `Api/SqlCapture` captures the SQL that EF really sends.
-- A test of the room lock holds the lock from another connection (`Database/HeldRoomLock.cs`),
-  waits until the database shows the request waiting for it, and releases it. Never a fixed sleep:
-  the waits poll the database and have a generous timeout only to fail instead of hanging.
+- A test of a lock holds the lock of a room or a container from another connection
+  (`Database/HeldRowLock.cs`: `TakeRoomAsync`, `TakeContainerAsync`), waits until the database shows
+  the request waiting for it, and releases it. Never a fixed sleep: the waits poll the database and
+  have a generous timeout only to fail instead of hanging.
+- Endpoints that share their cases (the four operations of an item) share an abstract test class
+  (`Items/ItemOperationTests.cs`), with one sealed class per endpoint in its own file.
+- Exotic texts are written as code points (`Items/CodePoints.cs`, "00ED 0301"), never as `\u`
+  escapes inside long literals.
 - Pass `TestContext.Current.CancellationToken` to every call that accepts a token.

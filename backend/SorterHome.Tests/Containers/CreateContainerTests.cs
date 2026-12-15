@@ -313,7 +313,7 @@ public sealed class CreateContainerTests(PostgresServer server) : IAsyncLifetime
     public async Task Waits_for_the_room_lock_and_then_checks_the_new_size()
     {
         var room = await SeedRoomAsync();
-        await using var held = await HeldRoomLock.TakeAsync(factory.ConnectionString, room.Id);
+        await using var held = await HeldRowLock.TakeRoomAsync(factory.ConnectionString, room.Id);
 
         // Touches the right wall of the room as it is now (3658 mm wide).
         var request = ContainersApi.PostAsync(factory.CreateClient(), room.Id, ContainersApi.NewContainer(xMm: 3658 - 775));
@@ -322,7 +322,7 @@ public sealed class CreateContainerTests(PostgresServer server) : IAsyncLifetime
         // The other transaction shrinks the room before it releases the lock.
         await held.ExecuteAsync($"UPDATE rooms SET width_mm = 3000 WHERE id = '{room.Id}'");
         await held.ReleaseAsync();
-        var response = await request.WaitAsync(HeldRoomLock.Timeout, Token);
+        var response = await request.WaitAsync(HeldRowLock.Timeout, Token);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(new Dictionary<string, string[]> { ["xMm"] = [Container.OutsideWidth] }, await RoomsApi.ReadErrorsAsync(response));
@@ -332,13 +332,13 @@ public sealed class CreateContainerTests(PostgresServer server) : IAsyncLifetime
     public async Task Answers_404_when_the_room_is_deleted_while_it_waits_for_the_lock()
     {
         var room = await SeedRoomAsync();
-        await using var held = await HeldRoomLock.TakeAsync(factory.ConnectionString, room.Id);
+        await using var held = await HeldRowLock.TakeRoomAsync(factory.ConnectionString, room.Id);
 
         var request = ContainersApi.PostAsync(factory.CreateClient(), room.Id, ContainersApi.NewContainer());
         await held.WaitUntilSomeoneWaitsAsync(request);
         await held.ExecuteAsync($"DELETE FROM rooms WHERE id = '{room.Id}'");
         await held.ReleaseAsync();
-        var response = await request.WaitAsync(HeldRoomLock.Timeout, Token);
+        var response = await request.WaitAsync(HeldRowLock.Timeout, Token);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal(0, await CountContainersAsync(room.Id));

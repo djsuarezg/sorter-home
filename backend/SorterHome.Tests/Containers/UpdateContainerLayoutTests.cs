@@ -232,7 +232,7 @@ public sealed class UpdateContainerLayoutTests(PostgresServer server) : IAsyncLi
     public async Task Waits_for_the_room_lock_and_then_checks_the_new_size()
     {
         var (room, _, _, alone) = await SeedStackAsync();
-        await using var held = await HeldRoomLock.TakeAsync(factory.ConnectionString, room.Id);
+        await using var held = await HeldRowLock.TakeRoomAsync(factory.ConnectionString, room.Id);
 
         var request = ContainersApi.PutLayoutAsync(
             factory.CreateClient(),
@@ -242,7 +242,7 @@ public sealed class UpdateContainerLayoutTests(PostgresServer server) : IAsyncLi
         Assert.False(request.IsCompleted);
         await held.ExecuteAsync($"UPDATE rooms SET width_mm = 3000 WHERE id = '{room.Id}'");
         await held.ReleaseAsync();
-        var response = await request.WaitAsync(HeldRoomLock.Timeout, Token);
+        var response = await request.WaitAsync(HeldRowLock.Timeout, Token);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(

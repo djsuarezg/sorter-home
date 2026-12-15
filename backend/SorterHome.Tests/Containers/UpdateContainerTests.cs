@@ -174,7 +174,7 @@ public sealed class UpdateContainerTests(PostgresServer server) : IAsyncLifetime
     public async Task Waits_for_the_room_lock_and_then_checks_the_new_size()
     {
         var container = await SeedContainerAsync();
-        await using var held = await HeldRoomLock.TakeAsync(factory.ConnectionString, container.RoomId);
+        await using var held = await HeldRowLock.TakeRoomAsync(factory.ConnectionString, container.RoomId);
 
         var request = ContainersApi.PutAsync(
             factory.CreateClient(),
@@ -184,7 +184,7 @@ public sealed class UpdateContainerTests(PostgresServer server) : IAsyncLifetime
         Assert.False(request.IsCompleted);
         await held.ExecuteAsync($"UPDATE rooms SET width_mm = 3000 WHERE id = '{container.RoomId}'");
         await held.ReleaseAsync();
-        var response = await request.WaitAsync(HeldRoomLock.Timeout, Token);
+        var response = await request.WaitAsync(HeldRowLock.Timeout, Token);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(new Dictionary<string, string[]> { ["xMm"] = [Container.OutsideWidth] }, await RoomsApi.ReadErrorsAsync(response));
