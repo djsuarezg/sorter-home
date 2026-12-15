@@ -55,6 +55,24 @@ public sealed class OpenApiDocumentTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Describes_the_items_endpoints_in_development()
+    {
+        var client = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development"))
+            .CreateClient();
+
+        var document = await client.GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken);
+
+        Assert.Contains("\"/api/containers/{containerId}/items\"", document);
+        Assert.Contains("\"/api/items/{id}\"", document);
+        Assert.Contains("\"/api/items/{id}/take-out\"", document);
+        Assert.Contains("\"/api/items/{id}/put-back\"", document);
+        Assert.Contains("\"/api/items/{id}/use-inside\"", document);
+        Assert.Contains("\"/api/items/{id}/use-out\"", document);
+        Assert.Contains("\"ItemResponse\"", document);
+        Assert.Contains("\"ItemUnitsRequest\"", document);
+    }
+
+    [Fact]
     public async Task Does_not_exist_in_production()
     {
         var client = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Production"))

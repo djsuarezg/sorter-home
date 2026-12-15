@@ -180,14 +180,14 @@ public sealed class UpdateRoomTests(PostgresServer server) : IAsyncLifetime
     public async Task Answers_404_when_the_room_is_deleted_while_it_waits_for_the_lock()
     {
         var room = await SeedRoomAsync();
-        await using var held = await HeldRoomLock.TakeAsync(factory.ConnectionString, room.Id);
+        await using var held = await HeldRowLock.TakeRoomAsync(factory.ConnectionString, room.Id);
 
         var request = RoomsApi.PutAsync(factory.CreateClient(), room.Id, """{"name":"Shed","widthMm":3658,"depthMm":3048}""");
         await held.WaitUntilSomeoneWaitsAsync(request);
         Assert.False(request.IsCompleted);
         await held.ExecuteAsync($"DELETE FROM rooms WHERE id = '{room.Id}'");
         await held.ReleaseAsync();
-        var response = await request.WaitAsync(HeldRoomLock.Timeout, Token);
+        var response = await request.WaitAsync(HeldRowLock.Timeout, Token);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.False(await RoomsApi.ExistsAsync(factory.ConnectionString, room.Id));
@@ -197,7 +197,7 @@ public sealed class UpdateRoomTests(PostgresServer server) : IAsyncLifetime
     public async Task Waits_for_the_room_lock_and_then_checks_the_containers_added_meanwhile()
     {
         var room = await SeedRoomAsync();
-        await using var held = await HeldRoomLock.TakeAsync(factory.ConnectionString, room.Id);
+        await using var held = await HeldRowLock.TakeRoomAsync(factory.ConnectionString, room.Id);
 
         var request = RoomsApi.PutAsync(factory.CreateClient(), room.Id, """{"name":"Garage","widthMm":1219,"depthMm":3048}""");
         await held.WaitUntilSomeoneWaitsAsync(request);
@@ -207,7 +207,7 @@ public sealed class UpdateRoomTests(PostgresServer server) : IAsyncLifetime
             $"INSERT INTO containers (id, room_id, type_id, name, x_mm, y_mm, rotation, stack_position) "
             + $"VALUES ('{Guid.CreateVersion7()}', '{room.Id}', 'tough-box-27-gal', 'Container 1', 2000, 0, 0, 0)");
         await held.ReleaseAsync();
-        var response = await request.WaitAsync(HeldRoomLock.Timeout, Token);
+        var response = await request.WaitAsync(HeldRowLock.Timeout, Token);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(
