@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using SorterHome.Api.Items;
 using SorterHome.Infrastructure;
 using SorterHome.Infrastructure.Database;
 
@@ -25,6 +26,11 @@ builder.Services.AddInfrastructure(
     builder.Configuration.GetConnectionString(InfrastructureServices.ConnectionStringName));
 // The checks behind GET /api/health: the API answers only if it can connect to the database.
 builder.Services.AddHealthChecks().AddDbContextCheck<SorterHomeDbContext>("database");
+// The search fields of the items saved before step 5.4c are filled in the background when the API
+// starts; until then the search answers 503. The API starts even when the database is down.
+builder.Services.Configure<SearchKeysBackfillOptions>(builder.Configuration.GetSection(SearchKeysBackfillOptions.Section));
+builder.Services.AddSingleton<SearchReadiness>();
+builder.Services.AddHostedService<SearchKeysBackfill>();
 
 var app = builder.Build();
 

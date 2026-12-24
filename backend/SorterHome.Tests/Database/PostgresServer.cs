@@ -45,6 +45,16 @@ public sealed class PostgresServer : IAsyncLifetime
     public Task<string> MigratedDatabaseAsync(string name) =>
         migrated.GetOrAdd(name, key => new Lazy<Task<string>>(() => CreateMigratedAsync(key))).Value;
 
+    /// <summary>
+    /// The connection string of a database that is not created: an API that uses it cannot reach its
+    /// database until <see cref="EmptyDatabaseAsync"/> creates it with the same name.
+    /// </summary>
+    public string ConnectionStringFor(string name) =>
+        new NpgsqlConnectionStringBuilder(container.GetConnectionString())
+        {
+            Database = name.ToLowerInvariant(),
+        }.ConnectionString;
+
     /// <summary>The connection string of a new database with no tables at all.</summary>
     public async Task<string> EmptyDatabaseAsync(string name)
     {

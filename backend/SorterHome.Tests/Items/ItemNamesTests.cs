@@ -46,4 +46,34 @@ public sealed class ItemNamesTests
     {
         Assert.Equal(usesOne ? "Item 2" : "Item 1", ItemNames.Next([CodePoints.Parse(hexName)]));
     }
+
+    // From the frontend with Node 24: isDefaultItemName(name) for each name (item.model.ts).
+    [Theory]
+    [InlineData("0049 0074 0065 006D 0020 0031", true)]
+    [InlineData("0069 0074 0065 006D 0020 0033", true)]
+    [InlineData("0049 0054 0045 004D 0020 0031 0032", true)]
+    [InlineData("0049 0074 0065 006D 0020 0030 0033", false)]
+    [InlineData("0049 0074 0065 006D 0020 0030", false)]
+    [InlineData("0049 0074 0065 006D", false)]
+    [InlineData("0049 0074 0065 006D 0020", false)]
+    [InlineData("004D 0079 0020 0049 0074 0065 006D 0020 0033", false)]
+    [InlineData("0049 0074 0065 006D 0020 0020 0033", false)]
+    [InlineData("0049 0074 0065 006D 0020 0033 0020", false)]
+    [InlineData("0131 0074 0065 006D 0020 0033", false)]
+    [InlineData("0130 0074 0065 006D 0020 0033", false)]
+    [InlineData("0049 0074 0065 006D 00A0 0033", false)]
+    [InlineData("0049 0074 0065 006D 0020 002B 0033", false)]
+    [InlineData("0049 0074 0065 006D 0020 0031 0065 0033", false)]
+    [InlineData("0049 0074 0065 006D 0020 0030 0078 0031 0030", false)]
+    [InlineData("0049 0074 0065 006D 0020 0033 002E 0030", false)]
+    [InlineData("0049 0074 0065 006D 0020 002D 0033", false)]
+    [InlineData("0049 0074 0065 006D 0020 0039 0030 0030 0037 0031 0039 0039 0032 0035 0034 0037 0034 0030 0039 0039 0031", true)]
+    [InlineData("0049 0074 0065 006D 0020 0039 0030 0030 0037 0031 0039 0039 0032 0035 0034 0037 0034 0030 0039 0039 0032", false)]
+    [InlineData("0049 0074 0065 006D 0020 0039 0039 0039 0039 0039 0039 0039 0039 0039 0039 0039 0039 0039 0039 0039 0039 0039 0039 0039 0039", false)]
+    [InlineData("00CD 0074 0065 006D 0020 0033", false)]
+    [InlineData("0049 0074 0065 006D 0020 0663", false)]
+    public void IsDefault_matches_the_frontend(string hexName, bool isDefault)
+    {
+        Assert.Equal(isDefault, ItemNames.IsDefault(CodePoints.Parse(hexName)));
+    }
 }

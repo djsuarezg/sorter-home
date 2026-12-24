@@ -57,6 +57,10 @@ Full requirements: @docs/requirements.md (read it before starting any task).
   `ContainerTypes` in Domain. Change both together.
 - Text normalization (`textKey`) exists twice: `frontend/src/app/core/text-key.ts` and `TextKey`
   in Domain. Change both together.
+- `isDefaultItemName` exists twice: `frontend/src/app/core/item.model.ts` and `ItemNames.IsDefault`
+  in Domain. Change both together.
+- The natural order of item names exists twice: `Intl.Collator` in `compareItemNames` (frontend)
+  and the PostgreSQL ICU collation `natural` (backend). Change both together.
 - A UI state must never rely on color alone.
 - Angular conventions for the frontend are in `frontend/CLAUDE.md`.
 - Backend conventions are in `backend/CLAUDE.md`.

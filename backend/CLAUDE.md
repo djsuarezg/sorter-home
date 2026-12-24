@@ -57,7 +57,10 @@ every project (net10.0, nullable, implicit usings, warnings as errors) are in
 - Counts are computed by the database in the same query (a projection), never by loading rows.
 - Every action declares its `ProducesResponseType`s, so the OpenAPI document is accurate.
 - When the database is down, the data endpoints answer a generic 500 while `/api/health`
-  answers 503 (a nicer 503 for the data endpoints is not in scope).
+  answers 503 (a nicer 503 for the data endpoints is not in scope). The search and the categories
+  answer 503 with `Retry-After` until the search keys are ready (see Database).
+- The search (`GET /api/items`) is the only paginated list (`offset`, `limit` up to 100, with the
+  `total`); the other lists stay without pagination.
 
 ## Database
 - PostgreSQL 18 through Entity Framework Core 10 (Npgsql). The local database runs in Docker
@@ -86,6 +89,21 @@ every project (net10.0, nullable, implicit usings, warnings as errors) are in
   use-out) locks the row of its container in the same way (`LockContainerAsync` or
   `LockContainerOfItemAsync` in `Infrastructure/Containers/ContainerLocks.cs`). It never locks the
   room, so the locks are always taken in the same order (room, then container).
+- The search fields of an item (`name_key`, `description_key`, `category_key`, `has_default_name`,
+  `search_keys_version`) are computed only in `SorterHomeDbContext.SaveChanges` (`SearchKeys.Apply`).
+  Never write items with `ExecuteUpdate` or plain SQL in the application: those writes skip it.
+  When `TextKey`, `JsText` or `ItemNames.IsDefault` change, raise `SearchKeys.CurrentVersion`.
+- When the API starts, `SearchKeysBackfill` (Api/Items) fills the rows with an older
+  `search_keys_version` in the background (`ItemSearchKeys.UpdateStaleAsync`, which uses
+  `IgnoreQueryFilters()` on purpose: it maintains every household). It updates a row only if its
+  texts did not change since it read them, retries with a growing delay while the database cannot
+  be reached, and never stops the API. Its SQL is tagged `-- search keys backfill`.
+- Names are ordered with the ICU collation `natural` and categories with `category_order`, declared
+  in the model (`HasCollation`) and created by the migration, never sorted in .NET: the order must
+  not depend on the globalization mode of .NET. `natural` is an SQL keyword, so EF writes it quoted.
+- Text in C# (`JsText.NormalizeNfd`) needs ICU: in .NET's invariant globalization mode
+  `Normalize(FormD)` does not split the accents and `TextKey` would keep them. Never run the API in
+  that mode.
 
 ## Migrations
 - Create them with the local tool, from `backend/` (`dotnet tool restore` installs it):
@@ -122,7 +140,13 @@ every project (net10.0, nullable, implicit usings, warnings as errors) are in
 - Domain rules get plain unit tests, with no database and no API (`Rooms/RoomTests.cs`,
   `Containers/ContainerTests.cs`).
 - The helpers of a feature live next to its tests (`Rooms/RoomsApi.cs`, `Containers/ContainersApi.cs`);
-  `Api/SqlCapture` captures the SQL that EF really sends.
+  `Api/SqlCapture` captures the SQL that EF really sends (it leaves out the commands tagged
+  `-- search keys backfill`, which belong to no request).
+- Rules that exist in the frontend too are tested against results produced by the frontend's own
+  code with Node (`JsTextTests`, `ItemNamesTests.IsDefault_matches_the_frontend`,
+  `SearchOrderParityTests`, `GetCategoriesTests.Orders_the_categories_like_the_frontend`).
+- The background task of the search keys runs in every test API; tests that need it fast or failing
+  shorten its waits with `SearchKeysBackfillOptions` (`SearchKeysBackfillStartupTests`).
 - A test of a lock holds the lock of a room or a container from another connection
   (`Database/HeldRowLock.cs`: `TakeRoomAsync`, `TakeContainerAsync`), waits until the database shows
   the request waiting for it, and releases it. Never a fixed sleep: the waits poll the database and
