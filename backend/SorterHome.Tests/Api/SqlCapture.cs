@@ -7,7 +7,9 @@ namespace SorterHome.Tests.Api;
 
 /// <summary>
 /// Collects the SQL commands that EF Core sends to the database, from its own log, so a test can
-/// check what really runs.
+/// check what really runs. The commands of the background task that fills the search keys when the
+/// API starts (tagged with <see cref="Infrastructure.Items.ItemSearchKeys.QueryTag"/>) are left out:
+/// they belong to no request.
 /// </summary>
 internal sealed class SqlCapture : ILoggerProvider
 {
@@ -37,7 +39,11 @@ internal sealed class SqlCapture : ILoggerProvider
         {
             if (category == DbLoggerCategory.Database.Command.Name && eventId == RelationalEventId.CommandExecuted)
             {
-                commands.Enqueue(formatter(state, exception));
+                var command = formatter(state, exception);
+                if (!command.Contains($"-- {Infrastructure.Items.ItemSearchKeys.QueryTag}", StringComparison.Ordinal))
+                {
+                    commands.Enqueue(command);
+                }
             }
         }
     }

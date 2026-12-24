@@ -1,7 +1,9 @@
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SorterHome.Api.Validation;
+using SorterHome.Domain.Containers;
 using SorterHome.Domain.Items;
 using SorterHome.Domain.Validation;
 using SorterHome.Infrastructure.Containers;
@@ -19,7 +21,10 @@ namespace SorterHome.Api.Items;
 /// </summary>
 [ApiController]
 [Route("api")]
-public sealed class ItemsController(SorterHomeDbContext db) : ControllerBase
+public sealed class ItemsController(
+    SorterHomeDbContext db,
+    SearchReadiness searchReadiness,
+    IOptions<SearchKeysBackfillOptions> searchOptions) : ControllerBase
 {
     private static readonly Expression<Func<Item, ItemResponse>> ToResponse = item => new ItemResponse(
         item.Id,
@@ -49,6 +54,100 @@ public sealed class ItemsController(SorterHomeDbContext db) : ControllerBase
             .OrderBy(item => item.Position)
             .Select(ToResponse)
             .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The search of FR-11 over the items of every room: the words of <paramref name="q"/> must all
+    /// be in the name or the description (case, accents and repeated spaces ignored), and every
+    /// filter that is set must match. With no words and no filter nothing is listed. The results
+    /// come first those with every word in the name, then by name in natural order, and then in the
+    /// stored order (room, container, position). A room or a category that does not exist just
+    /// gives no results. Answers 503 while the search fields are still being prepared at startup.
+    /// </summary>
+    [HttpGet("items")]
+    [ProducesResponseType<SearchItemsResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<SearchItemsResponse>> Search(
+        [FromQuery] string? q,
+        [FromQuery] string? category,
+        [FromQuery] bool? nocategory,
+        [FromQuery] Guid? room,
+        [FromQuery(Name = "out")] bool? outOfContainer,
+        [FromQuery] bool? todo,
+        [FromQuery] int? offset,
+        [FromQuery] int? limit,
+        CancellationToken cancellationToken)
+    {
+        var result = ItemSearchQuery.Create(q, category, nocategory, room, outOfContainer, todo, offset, limit);
+        if (result.Value is not { } query)
+        {
+            return this.ValidationProblem(result.Errors);
+        }
+
+        if (query.IsEmpty)
+        {
+            return new SearchItemsResponse(0, []);
+        }
+
+        if (!await searchReadiness.WaitAsync(searchOptions.Value.SearchWait, cancellationToken))
+        {
+            return SearchNotReady();
+        }
+
+        var items = Filtered(query);
+        var total = await items.CountAsync(cancellationToken);
+        var ordered = query.Words.Count > 0
+            ? items.OrderByDescending(AllWordsInName(query.Words)).ThenBy(item => EF.Functions.Collate(item.Name, SorterHomeDbContext.NaturalCollation))
+            : items.OrderBy(item => EF.Functions.Collate(item.Name, SorterHomeDbContext.NaturalCollation));
+        var page = await ordered
+            .ThenBy(item => item.Container!.RoomId)
+            .ThenBy(item => item.ContainerId)
+            .ThenBy(item => item.Position)
+            .ThenBy(item => item.Id)
+            .Skip(query.Offset)
+            .Take(query.Limit)
+            .Select(item => new
+            {
+                Item = new ItemResponse(
+                    item.Id,
+                    item.ContainerId,
+                    item.Name,
+                    item.Quantity,
+                    item.QuantityOut,
+                    item.Description,
+                    item.Category,
+                    item.PhotoId),
+                item.Container!.RoomId,
+                RoomName = item.Container.Room!.Name,
+                ContainerName = item.Container.Name,
+            })
+            .ToListAsync(cancellationToken);
+
+        // The levels need every container of the rooms of the page: one more query.
+        var roomIds = page.Select(row => row.RoomId).Distinct().ToList();
+        var levels = roomIds.Count == 0
+            ? new Dictionary<Guid, int?>()
+            : StackLevels.Of(await db.Containers
+                .Where(container => roomIds.Contains(container.RoomId))
+                .Select(container => new StackMember(
+                    container.Id,
+                    container.RoomId,
+                    container.XMm,
+                    container.YMm,
+                    container.Rotation,
+                    container.StackPosition))
+                .ToListAsync(cancellationToken));
+
+        return new SearchItemsResponse(
+            total,
+            [.. page.Select(row => new ItemSearchResult(
+                row.Item,
+                row.RoomId,
+                row.RoomName,
+                row.Item.ContainerId,
+                row.ContainerName,
+                levels.GetValueOrDefault(row.Item.ContainerId)))]);
     }
 
     [HttpGet("items/{id:guid}")]
@@ -253,6 +352,74 @@ public sealed class ItemsController(SorterHomeDbContext db) : ControllerBase
         return items.Select(item => item.Category).Distinct().ToListAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// The items that match the words and the filters. "Contains" is written with string.Contains, so
+    /// EF Core escapes the %, _ and \ of the user text itself (they are never wildcards).
+    /// </summary>
+    private IQueryable<Item> Filtered(ItemSearchQuery query)
+    {
+        var items = db.Items.AsQueryable();
+        foreach (var word in query.Words)
+        {
+            items = items.Where(item => item.NameKey.Contains(word) || item.DescriptionKey.Contains(word));
+        }
+
+        if (query.NoCategory)
+        {
+            items = items.Where(item => item.CategoryKey == "");
+        }
+        else if (query.CategoryKey is { } categoryKey)
+        {
+            items = items.Where(item => item.CategoryKey == categoryKey);
+        }
+
+        if (query.RoomId is { } roomId)
+        {
+            items = items.Where(item => item.Container!.RoomId == roomId);
+        }
+
+        if (query.Out)
+        {
+            items = items.Where(item => item.QuantityOut > 0);
+        }
+
+        if (query.ToComplete)
+        {
+            items = items.Where(item => item.HasDefaultName);
+        }
+
+        return items;
+    }
+
+    /// <summary>True for an item with every word in its name: the first group of the order (FR-11).</summary>
+    private static Expression<Func<Item, bool>> AllWordsInName(IReadOnlyList<string> words)
+    {
+        var parameter = Expression.Parameter(typeof(Item), "item");
+        Expression body = Expression.Constant(true);
+        foreach (var word in words)
+        {
+            Expression<Func<Item, bool>> inName = item => item.NameKey.Contains(word);
+            body = Expression.AndAlso(body, new ReplaceParameter(inName.Parameters[0], parameter).Visit(inName.Body));
+        }
+
+        return Expression.Lambda<Func<Item, bool>>(body, parameter);
+    }
+
+    /// <summary>503 while the search fields are being prepared (<see cref="SearchKeysBackfill"/>).</summary>
+    private ObjectResult SearchNotReady()
+    {
+        Response.Headers.RetryAfter = "5";
+        return Problem(
+            statusCode: StatusCodes.Status503ServiceUnavailable,
+            title: "The search is being prepared. Try again in a moment.");
+    }
+
     private Task<ItemResponse?> FindResponseAsync(Guid id, CancellationToken cancellationToken) =>
         db.Items.Where(item => item.Id == id).Select(ToResponse).SingleOrDefaultAsync(cancellationToken);
+
+    /// <summary>Puts one parameter in place of another, to join the bodies of several lambdas.</summary>
+    private sealed class ReplaceParameter(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : node;
+    }
 }

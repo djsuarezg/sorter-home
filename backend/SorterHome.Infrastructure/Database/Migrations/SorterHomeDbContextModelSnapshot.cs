@@ -17,6 +17,8 @@ namespace SorterHome.Infrastructure.Database.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
+                .HasAnnotation("Npgsql:CollationDefinition:category_order", "en-u-ks-level1,en-u-ks-level1,icu,False")
+                .HasAnnotation("Npgsql:CollationDefinition:natural", "en-u-kn-true-ks-level1,en-u-kn-true-ks-level1,icu,False")
                 .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
@@ -94,6 +96,11 @@ namespace SorterHome.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("category");
 
+                    b.Property<string>("CategoryKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("category_key");
+
                     b.Property<Guid>("ContainerId")
                         .HasColumnType("uuid")
                         .HasColumnName("container_id");
@@ -104,11 +111,25 @@ namespace SorterHome.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
 
+                    b.Property<string>("DescriptionKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("description_key");
+
+                    b.Property<bool>("HasDefaultName")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_default_name");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)")
                         .HasColumnName("name");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name_key");
 
                     b.Property<Guid?>("PhotoId")
                         .HasColumnType("uuid")
@@ -125,6 +146,10 @@ namespace SorterHome.Infrastructure.Database.Migrations
                     b.Property<int>("QuantityOut")
                         .HasColumnType("integer")
                         .HasColumnName("quantity_out");
+
+                    b.Property<int>("SearchKeysVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("search_keys_version");
 
                     b.HasKey("Id")
                         .HasName("pk_items");

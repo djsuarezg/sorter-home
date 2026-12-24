@@ -59,6 +59,28 @@ public sealed class Item
     /// <summary>The photo of the item, or null when it has none (photos come in step 5.5).</summary>
     public Guid? PhotoId { get; set; }
 
+    /// <summary>
+    /// <see cref="TextKey"/> of the name, for the search (step 5.4c). Like the other search fields
+    /// below, it is not part of the rules: the database layer sets it on every save
+    /// (<see cref="SearchKeys.Apply"/>), so it never has to be set by hand.
+    /// </summary>
+    public string NameKey { get; set; } = "";
+
+    /// <summary><see cref="TextKey"/> of the description, for the search.</summary>
+    public string DescriptionKey { get; set; } = "";
+
+    /// <summary><see cref="TextKey"/> of the category: "" means no category (FR-11 "No category").</summary>
+    public string CategoryKey { get; set; } = "";
+
+    /// <summary>Whether the name is an automatic name ("Item 3"): the filter "To complete" (FR-11).</summary>
+    public bool HasDefaultName { get; set; }
+
+    /// <summary>
+    /// The version of the rules that computed the search fields (<see cref="SearchKeys.CurrentVersion"/>).
+    /// A lower version means the fields must be computed again.
+    /// </summary>
+    public int SearchKeysVersion { get; set; }
+
     /// <summary>The units inside the container: the total minus the units out.</summary>
     public int UnitsInside => Quantity - QuantityOut;
 
