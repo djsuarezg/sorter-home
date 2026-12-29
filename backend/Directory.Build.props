@@ -10,5 +10,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- A warning fails the build, so none is left behind. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- .NET uses ICU for culture data and Unicode normalization: the search keys of the items
+         (TextKey) need it to split the accents. Written here so the intent is in the code. The
+         environment variable DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 still overrides this setting,
+         so Program.cs also checks it when the API starts (TextNormalizationCheck). -->
+    <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
 </Project>

@@ -103,7 +103,11 @@ every project (net10.0, nullable, implicit usings, warnings as errors) are in
   not depend on the globalization mode of .NET. `natural` is an SQL keyword, so EF writes it quoted.
 - Text in C# (`JsText.NormalizeNfd`) needs ICU: in .NET's invariant globalization mode
   `Normalize(FormD)` does not split the accents and `TextKey` would keep them. Never run the API in
-  that mode.
+  that mode. `Directory.Build.props` sets `InvariantGlobalization` to `false`, but the environment
+  variable `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` overrides it (and `AppContext` still reports the
+  switch as off), so the first line of `Program.cs` runs `TextNormalizationCheck` (Api/Items): if "é"
+  is not split, the API does not start. It never uses the database. The container image of step 5.8
+  must include ICU and must not set that variable.
 
 ## Migrations
 - Create them with the local tool, from `backend/` (`dotnet tool restore` installs it):
@@ -156,3 +160,7 @@ every project (net10.0, nullable, implicit usings, warnings as errors) are in
 - Exotic texts are written as code points (`Items/CodePoints.cs`, "00ED 0301"), never as `\u`
   escapes inside long literals.
 - Pass `TestContext.Current.CancellationToken` to every call that accepts a token.
+- What depends on how the process starts (the globalization mode) is tested in a child process:
+  `TextNormalizationCheckTests` runs `SorterHome.Api.dll` with `dotnet`, on port 0 and with the
+  unused connection string, has a timeout to fail instead of hanging, and kills the process tree in a
+  `finally`.
