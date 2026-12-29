@@ -3,6 +3,10 @@ using SorterHome.Api.Items;
 using SorterHome.Infrastructure;
 using SorterHome.Infrastructure.Database;
 
+// The search keys need ICU to split the accents. Checked first, without the database: without ICU
+// the API does not start, instead of saving wrong search keys.
+TextNormalizationCheck.EnsureAvailable();
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
